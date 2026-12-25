@@ -32,12 +32,29 @@ function keywords(q) {
     [/target|need/, 'target'], [/most fours/, 'fours'], [/most six/, 'sixes'], [/wickets/, 'wickets'], [/score/, 'score']];
   return rules.find(([r]) => r.test(q.toLowerCase()))?.[1] || 'unknown';
 }
+// Questions about one named player, answered only from stored balls
+export function playerAnswer(question, s) {
+  const q = question.toLowerCase();
+  const named = [...new Set([...Object.keys(s.runs), ...Object.keys(s.wkts)])]
+    .filter(n => new RegExp(`\\b${n.toLowerCase()}\\b`).test(q));
+  // Refuse comparisons and details that these totals do not cover
+  if (!named.length) return null;
+  // false means: a player was named, but the data cannot answer
+  if (named.length > 1 || /\b(overs?|balls?|rate|concede\w*|given|econom\w*|than|innings)\b/.test(q)) return false;
+  const [n] = named;
+  const stat = [[/\bfours?\b/, s.fours, 'fours', s.runs], [/\bsix(es)?\b/, s.sixes, 'sixes', s.runs],
+    [/\bwickets?\b/, s.wkts, 'wickets', s.wkts], [/\bruns?\b|\bscored?\b/, s.runs, 'runs', s.runs]].find(([r]) => r.test(q));
+  if (!stat || !(n in stat[3])) return false;
+  return `${n}: ${stat[1][n] || 0} ${stat[2]} in this match.`;
+}
 // The LLM only picks an intent. It never writes the answer, so it cannot invent a number.
 export async function answer(question, s) {
   const no = "I can't answer that from this match's data. Try the score, run rate, target, top scorer or most wickets.";
   if (!s) return 'No balls have been bowled yet.';
   // Player-specific and past-match questions are refused
   if (/\b(yesterday|last (match|season)|career|will|predict)\b/i.test(question)) return no;
+  const player = playerAnswer(question, s);
+  if (player !== null) return player || no;
   const pick = await llm(`Classify the question about the current cricket match. Reply with exactly one of: ${INTENTS.join(', ')}. Use unknown if it asks about a specific player, a specific over or anything not listed.`, question);
   const intent = INTENTS.includes(pick) ? pick : keywords(question);
   const top = (m, unit) => { const max = Math.max(0, ...Object.values(m)); return max
