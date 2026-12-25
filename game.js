@@ -1,4 +1,4 @@
-import { all, get, run, db } from './db.js';
+import { all, get, run } from './db.js';
 const TEAMS = [
   { name: 'Chennai Kites', players: ['Arjun','Vikram','Karthik','Rahul','Imran','Suresh','Dinesh','Mohit','Ravi','Ashwin','Natarajan'] },
   { name: 'Mumbai Mariners', players: ['Rohan','Ishaan','Surya','Tilak','Hardik','Krunal','Deepak','Piyush','Jasprit','Akash','Arshad'] }];
@@ -42,8 +42,8 @@ export const since = seq => ballsIn('seq>?', seq);
 function settle(game, innings, over) {
   const total = ballsIn('game=? AND innings=? AND over=?', game, innings, over).reduce((n, b) => n + b.runs + b.extras, 0);
   const actual = bucketOf(total);
-  db.prepare(`UPDATE predictions SET points = CASE abs((CASE bucket WHEN '0-5' THEN 0 WHEN '6-10' THEN 1 ELSE 2 END) - ?)
-    WHEN 0 THEN 10 WHEN 1 THEN 3 ELSE 0 END WHERE game=? AND innings=? AND over=?`).run(actual, game, innings, over);
+  run(`UPDATE predictions SET points = CASE abs((CASE bucket WHEN '0-5' THEN 0 WHEN '6-10' THEN 1 ELSE 2 END) - ?)
+    WHEN 0 THEN 10 WHEN 1 THEN 3 ELSE 0 END WHERE game=? AND innings=? AND over=?`, actual, game, innings, over);
 }
 export function state() {
   const b = last();
