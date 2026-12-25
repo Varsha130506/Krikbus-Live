@@ -1,5 +1,11 @@
 # Krikbuzz Live
-Node 22.13+, Express, ws, SQLite.
+Node 22.13+, Express, ws, SQLite, Postgres (Neon).
+
+With DATABASE_URL set, data is loaded from Postgres at start and every write is copied back in order. Without it, a local SQLite file is used. A crash can lose the last queued writes; run one instance only.
+
+Extras: innings summary (GET /api/matches/demo/summary) and voice Ask (in browsers with speech recognition).
+
+Tests: `node --test test/unit.test.js` (no server needed). The contract test needs a running server.
 
     npm install
     cp .env.example .env      # fill in secrets and LLM_MODEL from your provider's list
@@ -17,7 +23,7 @@ Node 22.13+, Express, ws, SQLite.
 **100,000 fans:** the single process breaks first (fan-out loop, memory, open sockets), then SQLite's single writer, leaderboard refetches after every over, and LLM rate limits. Fix: several WebSocket nodes with Redis pub/sub, Postgres, a cached leaderboard pushed once, and queued AI calls.
 
 ## Deploying
-Use a host that supports WebSockets and a persistent disk (set DB_FILE to a path on it). Run one instance only.
+Use a host that supports WebSockets and set DATABASE_URL. Run one instance only.
 
 ## Not included
-Redis scaling, AI innings summary, push, PWA, voice.
+Redis scaling, push notifications, PWA.

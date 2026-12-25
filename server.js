@@ -28,10 +28,13 @@ wss.on('connection', (ws, req) => {
   ws.matchId = 'demo';
 });
 
+const sendSummary = () => ai.summary(game.lastInnings()).then(s => s && broadcast({ type: 'summary', ...s }));
+
 function deliver() {
   const { ball, overEnded } = game.bowl();
   broadcast(publicBall(ball));
   if (overEnded) broadcast({ type: 'leaderboard' });
+  if (ball.score && overEnded && game.openOver().over === 1) sendSummary();
   if (wss.clients.size) ai.commentary(ball).then(text => {
     if (!text) return;
     notes.set(ball.seq, text); notes.delete(ball.seq - 500);
@@ -58,6 +61,8 @@ app.post('/api/matches/:id/predictions', requireRole('fan', 'admin'), (req, res)
 app.get('/api/matches/:id/leaderboard', (req, res) => res.json({ leaderboard: all(
   `SELECT u.name, COALESCE(SUM(p.points),0) points FROM predictions p JOIN users u ON u.id=p.user_id
    GROUP BY u.id ORDER BY points DESC, u.id LIMIT 20`) }));
+
+app.get('/api/matches/:id/summary', async (req, res) => res.json({ summary: await ai.summary(game.lastInnings()) }));
 
 const hits = new Map();
 app.get('/api/matches/:id/chat', (req, res) => res.json({ messages: all('SELECT name,text,at FROM chat ORDER BY id DESC LIMIT 50').reverse() }));

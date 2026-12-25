@@ -14,13 +14,14 @@ button{background:var(--board);color:#fff;cursor:pointer}:focus-visible{outline:
 <header id="board"><div id="team">Loading match…</div><div id="runs">–</div><div id="meta"></div><small id="net" role="status">Connecting</small></header>
 <p id="msg" role="alert"></p>
 <section><h2>Ball by ball</h2><ul id="feed"><li>Waiting for the next ball</li></ul></section>
+<section id="sum" hidden aria-live="polite"><h2 id="sumHead"></h2><ul id="sumList"></ul></section>
 <section id="auth"><h2>Log in to play and chat</h2><input id="name" aria-label="Name" placeholder="Name (sign up only)">
 <input id="email" type="email" aria-label="Email" placeholder="Email"><input id="password" type="password" aria-label="Password" placeholder="Password">
 <button data-auth="login">Log in</button><button data-auth="signup">Sign up</button></section>
 <section><h2 id="predTitle">Predict the next over</h2><button data-b="0-5">0-5 runs</button><button data-b="6-10">6-10 runs</button><button data-b="11+">11+ runs</button></section>
 <section><h2>Leaderboard</h2><ul id="leaders"></ul></section>
 <section><h2>Fan chat</h2><ul id="chat" aria-live="polite"></ul><form id="chatForm"><input id="chatText" aria-label="Message" maxlength="200" required><button>Send</button></form></section>
-<section><h2>Ask the match</h2><form id="askForm"><input id="q" aria-label="Question" placeholder="Who is the top scorer?" required><button>Ask</button></form><p id="answer" aria-live="polite"></p></section>
+<section><h2>Ask the match</h2><form id="askForm"><input id="q" aria-label="Question" placeholder="Who is the top scorer?" required><button>Ask</button><button type="button" id="mic" hidden>Speak</button></form><p id="answer" aria-live="polite"></p></section>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorage.token,lastSeq=0,open,delay=500;
 async function api(path,body){const r=await fetch('/api/'+path,body&&{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});
@@ -31,19 +32,24 @@ while(ul.children.length>60)ul[top?'lastChild':'firstChild'].remove();if(!top)ul
 function onBall(b){if(b.seq<=lastSeq)return;if(!lastSeq||$('feed').textContent.startsWith('Waiting'))$('feed').textContent='';lastSeq=b.seq;const s=b.score;
 $('team').textContent=s.team;$('runs').textContent=s.runs+'/'+s.wickets;
 $('meta').textContent=`Overs ${s.overs}, run rate ${s.runRate}`+(s.target?`, target ${s.target}`:'');item('feed',b.commentary,true,'s'+b.seq);open=b.open;$('predTitle').textContent=`Predict innings ${open.innings}, over ${open.over}`}
+function showSummary(s){if(!s)return;$('sum').hidden=false;$('sumHead').textContent=s.headline;$('sumList').textContent='';s.highlights.forEach(h=>item('sumList',h))}
 async function board(){const {leaderboard:l}=await api('matches/demo/leaderboard');$('leaders').textContent='';
 if(!l.length)item('leaders','No predictions yet. Make the first one.');l.forEach((u,i)=>item('leaders',`${i+1}. ${u.name}: ${u.points}`))}
 async function loadChat(){const {messages}=await api('matches/demo/chat');$('chat').textContent='';messages.forEach(m=>item('chat',m.name+': '+m.text))}
 function connect(){const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${lastSeq}`);
-ws.onopen=()=>{$('net').textContent='Live';delay=500;loadChat();board()};
+ws.onopen=()=>{$('net').textContent='Live';delay=500;loadChat();board();api('matches/demo/summary').then(d=>showSummary(d.summary))};
 ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='ball')onBall(m);if(m.type==='chat')item('chat',m.name+': '+m.text);
-if(m.type==='leaderboard')board();if(m.type==='commentary'&&$('s'+m.seq))$('s'+m.seq).textContent=m.text};
+if(m.type==='leaderboard')board();if(m.type==='summary')showSummary(m);if(m.type==='commentary'&&$('s'+m.seq))$('s'+m.seq).textContent=m.text};
 ws.onclose=()=>{$('net').textContent='Offline. Reconnecting…';setTimeout(connect,delay);delay=Math.min(delay*2,8000)}}
 document.querySelectorAll('[data-auth]').forEach(el=>el.onclick=act(async()=>{const d=await api('auth/'+el.dataset.auth,{name:$('name').value,email:$('email').value,password:$('password').value});
 token=sessionStorage.token=d.token;$('auth').hidden=true}));
 document.querySelectorAll('[data-b]').forEach(el=>el.onclick=act(async()=>{await api('matches/demo/predictions',{innings:open.innings,over:open.over,bucket:el.dataset.b});$('msg').textContent='Prediction saved'}));
 $('chatForm').onsubmit=act(async()=>{await api('matches/demo/chat',{text:$('chatText').value});$('chatText').value=''});
 $('askForm').onsubmit=act(async()=>{$('answer').textContent='Checking the data…';$('answer').textContent=(await api('matches/demo/ask',{question:$('q').value})).answer});
+const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(Speech){$('mic').hidden=false;$('mic').onclick=()=>{const r=new Speech();r.lang='en-IN';$('mic').textContent='Listening…';
+r.onresult=e=>{$('q').value=e.results[0][0].transcript;$('askForm').requestSubmit()};
+r.onerror=()=>{$('msg').textContent='Could not hear you. Check microphone access.'};r.onend=()=>{$('mic').textContent='Speak'};r.start()}}
 $('auth').hidden=!!token;
 api('matches').then(d=>{const m=d.matches[0];lastSeq=Math.max(0,m.gameStartSeq-1,m.lastSeq-60);connect()}).catch(()=>{$('msg').textContent='Could not load the match. Reload to retry.'});
 </script></html>

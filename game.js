@@ -62,3 +62,22 @@ export function stats() {
   }
   return { score: b.score, runs, wkts, fours, sixes };
 }
+
+// The most recently finished innings, with highlights computed from stored balls
+export function lastInnings() {
+  const row = get(`SELECT data FROM balls WHERE data LIKE '%"done":true%' ORDER BY seq DESC LIMIT 1`);
+  if (!row) return null;
+  const end = JSON.parse(row.data);
+  const balls = ballsIn('game=? AND innings=?', end.game, end.innings), runs = {}, wkts = {};
+  for (const b of balls) {
+    runs[b.batter] = (runs[b.batter] || 0) + b.runs;
+    if (b.wicket) wkts[b.bowler] = (wkts[b.bowler] || 0) + 1;
+  }
+  const best = m => Object.entries(m).sort((a, b) => b[1] - a[1])[0];
+  const [batter, r] = best(runs), bowler = best(wkts), s = end.score;
+  const count = n => balls.filter(b => b.runs === n).length;
+  return { key: `${end.game}-${end.innings}`, team: s.team, highlights: [
+    `${s.team} finished on ${s.runs}/${s.wickets} in ${s.overs} overs.`,
+    `${batter} top-scored with ${r}.`,
+    bowler ? `${bowler[0]} took the most wickets: ${bowler[1]}.` : `The innings had ${count(4)} fours and ${count(6)} sixes.`] };
+}

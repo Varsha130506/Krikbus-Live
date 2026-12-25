@@ -48,3 +48,14 @@ export async function answer(question, s) {
     run_rate: () => `${c.team}'s run rate is ${c.runRate}.`, wickets: () => `${c.team} have lost ${c.wickets} wickets.`,
     target: () => c.target ? `Target ${c.target}; ${Math.max(0, c.target - c.runs)} more runs needed.` : 'There is no target in the first innings.' }[intent]?.() || no;
 }
+
+const headlines = new Map();
+// Numbers come from code. The LLM only adds a headline, rejected if it contains digits.
+export async function summary(s) {
+  if (!s) return null;
+  if (!headlines.has(s.key)) {
+    const text = await llm('Write a short cricket innings headline from these facts. No digits or number words.', s.highlights.join(' '));
+    headlines.set(s.key, text && text.length < 100 && !/\d|fifty|hundred|century|record/i.test(text) ? text : `${s.team} innings complete`);
+  }
+  return { headline: headlines.get(s.key), highlights: s.highlights };
+}
