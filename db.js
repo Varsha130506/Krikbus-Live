@@ -53,6 +53,14 @@ function copyToPostgres(sql, args, result) {
   queue = queue.then(() => pool.query(text, values)).catch(e => console.error('Postgres write failed:', e.message));
 }
 
+// A hub calls this after subscribing, to pick up balls saved while it was starting
+export async function refreshBalls() {
+  if (!pool) return;
+  const last = db.prepare('SELECT MAX(seq) m FROM balls').get().m || 0;
+  for (const row of (await pool.query('SELECT * FROM balls WHERE seq > $1', [last - 50])).rows)
+    db.prepare(insertSql('balls', row, () => '?')).run(...Object.values(row));
+}
+
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
 export const get = (sql, ...a) => db.prepare(sql).get(...a);
 export function run(sql, ...args) {

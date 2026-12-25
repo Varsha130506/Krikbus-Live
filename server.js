@@ -1,23 +1,31 @@
 import express from 'express';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { all, get, run } from './db.js';
+import { db, all, get, run, refreshBalls } from './db.js';
+import { connectBus, isHub } from './bus.js';
 import { signup, login, requireRole } from './auth.js';
 import * as game from './game.js';
 import * as ai from './ai.js';
 
 const { ADMIN_EMAIL, ADMIN_PASSWORD, PORT = 3000 } = process.env;
-if (ADMIN_EMAIL && ADMIN_PASSWORD) try { signup({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD, name: 'Admin' }, 'admin'); } catch {}
+if (!isHub && ADMIN_EMAIL && ADMIN_PASSWORD) try { signup({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD, name: 'Admin' }, 'admin'); } catch {}
 
 const app = express();
 app.use(express.json({ limit: '5kb' }), express.static('public'));
+// A hub only serves live sockets and replay; all writes go to the primary
+app.use('/api', (req, res, next) => !isHub || req.path === '/health' || req.path.endsWith('/balls') ? next()
+  : res.status(503).json({ error: 'Use the primary server' }));
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
-const notes = new Map(); // seq -> commentary (recent balls)
-const publicBall = ({ after, ...b }) => ({ ...b, commentary: notes.get(b.seq) || ai.template(b),
+const publicBall = ({ after, ...b }) => ({ ...b, commentary: b.commentary || ai.template(b),
   open: after.done ? { innings: after.innings === 1 ? 2 : 1, over: 1 } : { innings: after.innings, over: b.over + 1 } });
 const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
-const broadcast = msg => wss.clients.forEach(ws => ws.matchId === 'demo' && send(ws, msg));
+const fanOut = msg => wss.clients.forEach(ws => ws.matchId === 'demo' && send(ws, msg));
+const publish = await connectBus(({ msg, ball }) => {
+  if (ball) db.prepare('INSERT OR REPLACE INTO balls VALUES(?,?,?,?,?)').run(ball.seq, ball.game, ball.innings, ball.over, JSON.stringify(ball));
+  fanOut(msg);
+});
+const broadcast = (msg, ball) => { fanOut(msg); publish?.({ msg, ball }); };
 
 wss.on('connection', (ws, req) => {
   const q = new URL(req.url, 'http://x').searchParams;
@@ -32,13 +40,15 @@ const sendSummary = () => ai.summary(game.lastInnings()).then(s => s && broadcas
 
 function deliver() {
   const { ball, overEnded } = game.bowl();
-  broadcast(publicBall(ball));
+  broadcast(publicBall(ball), ball);
   if (overEnded) broadcast({ type: 'leaderboard' });
   if (ball.score && overEnded && game.openOver().over === 1) sendSummary();
-  if (wss.clients.size) ai.commentary(ball).then(text => {
+  // AI is skipped when nobody is watching, to save the free quota
+  if (wss.clients.size || publish) ai.commentary(ball).then(text => {
     if (!text) return;
-    notes.set(ball.seq, text); notes.delete(ball.seq - 500);
-    broadcast({ type: 'commentary', seq: ball.seq, text });
+    const saved = { ...ball, commentary: text };
+    run('UPDATE balls SET data=? WHERE seq=?', JSON.stringify(saved), ball.seq);
+    broadcast({ type: 'commentary', seq: ball.seq, text }, saved);
   });
   return publicBall(ball);
 }
@@ -89,4 +99,4 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error });
 });
 server.listen(PORT, () => console.log(`Krikbuzz Live on http://localhost:${PORT}`));
-setInterval(deliver, 2500);
+if (isHub) await refreshBalls(); else setInterval(deliver, 2500);

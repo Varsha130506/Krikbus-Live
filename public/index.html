@@ -77,7 +77,7 @@ $('crest').textContent=s.team.split(' ').map(w=>w[0]).join('');$('ov').textConte
 $('nd').textContent=s.target?Math.max(0,s.target-s.runs):'–';$('chase').hidden=!s.target;if(s.target)$('chase').firstChild.style.width=Math.min(100,s.runs*100/s.target)+'%';
 $('duel').textContent=`Last ball: ${b.bowler} to ${b.batter}`;item('feed',b.commentary,true,'s'+b.seq);mark(b);cheer(b);open=b.open;$('predTitle').textContent=`Predict innings ${open.innings}, over ${open.over}`}
 function showSummary(s){if(!s)return;$('sum').hidden=false;$('sumHead').textContent=s.headline;$('sumList').textContent='';s.highlights.forEach(h=>item('sumList',h))}
-function say(m){item('chat',m.text);const b=document.createElement('b');b.textContent=m.name;$('chat').lastChild.prepend(b);$('chat').scrollTop=$('chat').scrollHeight}
+function say(m){$('noChat')?.remove();item('chat',m.text);const b=document.createElement('b');b.textContent=m.name;$('chat').lastChild.prepend(b);$('chat').scrollTop=$('chat').scrollHeight}
 let overKey;function mark(b){const r=b.wicket?'W':b.extras?'Wd':String(b.runs),key=[b.game,b.innings,b.over].join('-');$('s'+b.seq).dataset.r=r;
 if(key!==overKey){overKey=key;$('over').textContent=''}const c=document.createElement('span');c.textContent=c.dataset.r=r;$('over').append(c)}
 const startedAt=Date.now();
@@ -85,7 +85,7 @@ function cheer(b){$('board').dataset.team=$('crest').textContent;const t=b.wicke
 if(!t||Date.now()-startedAt<3000)return;const f=$('flash');f.textContent=t[0];f.style.background=t[1];f.classList.remove('go');void f.offsetWidth;f.classList.add('go')}
 async function board(){const {leaderboard:l}=await api('matches/demo/leaderboard');$('leaders').textContent='';
 if(!l.length)item('leaders','No predictions yet. Make the first one.');l.forEach((u,i)=>item('leaders',`${i+1}. ${u.name}: ${u.points}`))}
-async function loadChat(){const {messages}=await api('matches/demo/chat');$('chat').textContent='';messages.forEach(say)}
+async function loadChat(){const {messages}=await api('matches/demo/chat');$('chat').textContent='';messages.forEach(say);if(!messages.length)item('chat','No messages yet. Say something!',false,'noChat')}
 function connect(){const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?matchId=demo&since=${lastSeq}`);
 ws.onopen=()=>{$('net').textContent='Live';delay=500;loadChat();board();api('matches/demo/summary').then(d=>showSummary(d.summary))};
 ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='ball')onBall(m);if(m.type==='chat')say(m);
@@ -102,6 +102,7 @@ r.onresult=e=>{$('q').value=e.results[0][0].transcript;$('askForm').requestSubmi
 r.onerror=()=>{$('msg').textContent='Could not hear you. Check microphone access.'};r.onend=()=>{$('mic').textContent='Speak'};r.start()}}
 document.querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>{document.body.dataset.tab=el.dataset.go;$('msg').textContent='';
 document.querySelectorAll('[data-go]').forEach(x=>x.setAttribute('aria-pressed',x===el));$('chat').scrollTop=$('chat').scrollHeight;scrollTo(0,0)});
+['name','email','password'].forEach(id=>$(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();document.querySelector('[data-auth=login]').click()}});
 $('auth').hidden=!!token;
 api('matches').then(d=>{const m=d.matches[0];lastSeq=Math.max(0,m.gameStartSeq-1,m.lastSeq-60);connect()}).catch(()=>{$('msg').textContent='Could not load the match. Reload to retry.'});
 </script></html>
