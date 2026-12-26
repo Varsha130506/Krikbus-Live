@@ -63,8 +63,11 @@ export async function refreshBalls() {
 
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
 export const get = (sql, ...a) => db.prepare(sql).get(...a);
+// Balls nobody is watching stay in memory, so the free database can sleep
+let watching = false;
+export const setWatching = value => { watching = value; };
 export function run(sql, ...args) {
   const result = db.prepare(sql).run(...args);
-  if (pool) copyToPostgres(sql, args, result);
+  if (pool && result.changes && (watching || !/\bballs\b/.test(sql))) copyToPostgres(sql, args, result);
   return result;
 }

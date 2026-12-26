@@ -1,7 +1,7 @@
 import express from 'express';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { db, all, get, run, refreshBalls } from './db.js';
+import { db, all, get, run, refreshBalls, setWatching } from './db.js';
 import { connectBus, isHub } from './bus.js';
 import { signup, login, requireRole } from './auth.js';
 import * as game from './game.js';
@@ -39,6 +39,7 @@ wss.on('connection', (ws, req) => {
 const sendSummary = () => ai.summary(game.lastInnings()).then(s => s && broadcast({ type: 'summary', ...s }));
 
 function deliver() {
+  setWatching(wss.clients.size > 0 || !!publish);
   const { ball, overEnded } = game.bowl();
   broadcast(publicBall(ball), ball);
   if (overEnded) broadcast({ type: 'leaderboard' });
